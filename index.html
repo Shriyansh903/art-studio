@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:; worker-src 'self' blob:; connect-src 'self' https://generativelanguage.googleapis.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Modern ART Studio</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Modern <b>ART</b> Studio</h1>
+  <label class="jobpick"><span>Catalogue</span>
+    <select id="jobs"><option value="">New catalogue</option></select>
+  </label>
+</header>
+
+<div class="layout">
+<aside class="side" aria-label="Controls">
+  <section>
+    <h2>Catalogue PDF</h2>
+    <form id="extractForm">
+      <label class="drop" id="drop">
+        <input type="file" id="pdf" accept="application/pdf,.pdf">
+        <strong id="pdfName">Choose a PDF or drop it here</strong>
+        <small id="pdfInfo">Stays on this computer</small>
+      </label>
+      <label>How to find the paintings
+        <select id="mode">
+          <option value="auto">Auto</option>
+          <option value="embedded">Embedded images only</option>
+          <option value="page">One artwork per page</option>
+          <option value="grid">Grid on each page</option>
+        </select>
+      </label>
+      <div class="two" id="gridOpts" hidden>
+        <label>Rows <input type="number" id="rows" min="1" max="12" value="2"></label>
+        <label>Columns <input type="number" id="cols" min="1" max="12" value="2"></label>
+      </div>
+      <label>Pages <input type="text" id="pages" placeholder="All pages, or 1-12,16" autocomplete="off"></label>
+      <details>
+        <summary>Extraction quality</summary>
+        <div class="two">
+          <label>Render DPI <input type="number" id="xdpi" min="60" max="400" value="200"></label>
+          <label>Smallest image (px) <input type="number" id="minpx" min="50" max="3000" value="250"></label>
+        </div>
+      </details>
+      <button class="btn" id="extractBtn" disabled>Extract paintings</button>
+    </form>
+  </section>
+
+  <section>
+    <h2>Google API key</h2>
+    <label for="key">Gemini API key</label>
+    <div class="keyrow">
+      <input type="password" id="key" maxlength="512" autocomplete="off" spellcheck="false" placeholder="Paste your key">
+      <button type="button" class="btn quiet" id="showKey" aria-pressed="false">Show</button>
+      <button type="button" class="btn quiet" id="clearKey">Clear</button>
+    </div>
+    <p class="note">Sent only to Google and never saved. You enter it again after you reload this page.
+      <a href="https://aistudio.google.com/api-keys" target="_blank" rel="noopener noreferrer">Get a key from Google</a></p>
+  </section>
+
+  <section>
+    <h2>Artwork settings</h2>
+    <label>Model <select id="model"></select></label>
+    <div class="two">
+      <label>Resolution <select id="size"></select></label>
+      <label>Shape <select id="ratio"></select></label>
+    </div>
+    <label>Prompt style <select id="preset"></select></label>
+    <label>Master prompt <textarea id="prompt" rows="8" maxlength="20000"></textarea></label>
+    <details>
+      <summary>Print DPI and retries</summary>
+      <div class="two">
+        <label>DPI tag <input type="number" id="dpi" min="72" max="600" value="300"></label>
+        <label>Automatic retries <input type="number" id="retries" min="0" max="3" value="2"></label>
+      </div>
+      <p class="note">The DPI tag does not add pixels. For larger prints, choose a higher resolution.</p>
+    </details>
+  </section>
+</aside>
+
+<main>
+  <div class="empty" id="empty">
+    <h2>Start with a catalogue</h2>
+    <p>Choose a PDF and extract its paintings. They appear here for you to check before anything is sent to Google. Catalogues are kept in this browser on this computer, so download the ZIP of anything you want to keep.</p>
+  </div>
+
+  <div id="work" hidden>
+    <div class="jobhead">
+      <div><h2 id="jobName"></h2><p id="jobMeta"></p></div>
+      <div class="exports" role="group" aria-label="Catalogue files">
+        <span>Download ZIP</span>
+        <button class="btn quiet" data-export="approved">Approved</button>
+        <button class="btn quiet" data-export="all">All generated</button>
+        <button class="btn quiet" data-export="originals">Originals</button>
+        <button class="btn quiet" id="deleteJob">Delete catalogue</button>
+      </div>
+    </div>
+
+    <details id="notes" class="notes" hidden><summary></summary><ul></ul></details>
+
+    <div class="run">
+      <div class="runbtns" id="runIdle">
+        <button class="btn primary" data-run="pending"></button>
+        <button class="btn" data-run="failed"></button>
+        <button class="btn" data-run="selected"></button>
+      </div>
+      <div class="runlive" id="runLive" hidden>
+        <div class="runtext"><strong id="liveText"></strong><progress id="bar"></progress></div>
+        <button class="btn" id="pause">Pause after current</button>
+      </div>
+      <p class="problem" id="problem" role="alert" hidden></p>
+    </div>
+
+    <div class="bar">
+      <div class="filters" id="filters" role="group" aria-label="Filter artworks"></div>
+      <div class="picks">
+        <button class="btn quiet" id="selAll">Select all shown</button>
+        <button class="btn quiet" id="selNone">Clear selection</button>
+      </div>
+    </div>
+    <div class="grid" id="grid"></div>
+    <p class="none" id="none" hidden>No artworks match this filter.</p>
+    <nav class="pager" id="pager" aria-label="Gallery pages" hidden>
+      <button class="btn quiet" id="prevPage">Previous</button><span id="pageText"></span><button class="btn quiet" id="nextPage">Next</button>
+    </nav>
+  </div>
+</main>
+</div>
+
+<dialog id="view" aria-labelledby="vName">
+  <header>
+    <div><h2 id="vName"></h2><p id="vMeta"></p></div>
+    <div class="vnav">
+      <button class="btn quiet" id="vPrev">Previous</button>
+      <button class="btn quiet" id="vNext">Next</button>
+      <button class="btn quiet" id="vClose">Close</button>
+    </div>
+  </header>
+  <p class="problem" id="vError" hidden></p>
+  <div class="pair" id="pair">
+    <figure><figcaption id="capA">Original</figcaption>
+      <div class="stage" id="stage"><img id="imgA" alt="Original artwork" draggable="false"><div id="box" hidden></div></div>
+    </figure>
+    <figure id="figB"><figcaption id="capB">Generated</figcaption>
+      <div class="stage"><img id="imgB" alt="Generated artwork"></div><p id="noB">Not generated yet</p>
+    </figure>
+  </div>
+  <div class="vtools">
+    <div class="review" id="vReview">
+      <button class="btn" id="vApprove">Approve</button>
+      <button class="btn" id="vReject">Reject</button>
+      <button type="button" class="btn quiet" id="vDown">Download image</button>
+    </div>
+    <button class="btn quiet" id="cropToggle">Crop or split original</button>
+  </div>
+  <form id="cropForm" hidden>
+    <p class="note">Drag on the original to mark the area. Add rows and columns to cut it into several artworks.</p>
+    <div class="cropnums">
+      <label>Left % <input type="number" id="c0" min="0" max="100" step="0.1"></label>
+      <label>Top % <input type="number" id="c1" min="0" max="100" step="0.1"></label>
+      <label>Right % <input type="number" id="c2" min="0" max="100" step="0.1"></label>
+      <label>Bottom % <input type="number" id="c3" min="0" max="100" step="0.1"></label>
+      <label>Rows <input type="number" id="cr" min="1" max="12" value="1"></label>
+      <label>Columns <input type="number" id="cc" min="1" max="12" value="1"></label>
+    </div>
+    <button class="btn primary" id="cropGo">Create 1 crop</button>
+  </form>
+  <label class="extra">Directions for this painting only
+    <textarea id="vPrompt" rows="3" maxlength="20000" placeholder="Added to the master prompt, for example: keep the blue background"></textarea>
+  </label>
+</dialog>
+
+<dialog id="ask" aria-labelledby="askTitle">
+  <h2 id="askTitle"></h2><p id="askText"></p>
+  <div class="askbtns"><button class="btn quiet" id="askNo">Cancel</button><button class="btn primary" id="askYes"></button></div>
+</dialog>
+<div id="toast" role="status" aria-live="polite" popover="manual"></div>
+</body>
+</html>
